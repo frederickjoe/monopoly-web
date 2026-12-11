@@ -214,8 +214,11 @@ function fitBoard() {
   const needW = 968 * 1.52, needH = 968 * 1.08
   const scale = Math.min(w / needW, h / needH, 1.15)
   board.setFit(scale)
+  // 手机等小屏基础缩放很低，跟随行动时额外放大镜头，保证棋子/地块可读
+  board.zoomBoost = scale < 0.42 ? 1.4 : 1
 }
 window.addEventListener("resize", fitBoard)
+window.addEventListener("orientationchange", () => setTimeout(fitBoard, 250))
 
 // ---------------- 顶部按钮 ----------------
 $("#btn-sound").onclick = () => {

@@ -38,7 +38,7 @@ button { font-family: inherit; cursor: pointer; }
 /* ==================== 通用按钮 ==================== */
 .btn {
   border: none; border-radius: 12px; padding: 12px 26px;
-  font-size: 16px; font-weight: 700; letter-spacing: 2px;
+  font-size: 16px; font-weight: 700; letter-spacing: 2px; white-space: nowrap;
   color: #1c1503; background: linear-gradient(180deg, #f3d47c, #d4a72e);
   box-shadow: 0 4px 14px rgba(212, 167, 46, .35), inset 0 1px 0 rgba(255, 255, 255, .5);
   transition: transform .12s, filter .12s, box-shadow .12s;
@@ -600,4 +600,97 @@ button { font-family: inherit; cursor: pointer; }
   #layout { grid-template-columns: 200px 1fr; }
   .tile .tname { font-size: 13px; }
   .bc-logo { font-size: 64px; }
+}
+
+/* ==================== 手机端适配 ==================== */
+
+/* 触控基础：去掉点按高亮/双击缩放延迟，禁止长按选中（房间号、日志除外） */
+* { -webkit-tap-highlight-color: transparent; }
+html, body { touch-action: manipulation; -webkit-user-select: none; user-select: none; }
+input, #room-code, .tb-room, #log-list { -webkit-user-select: text; user-select: text; }
+input { font-size: 16px; } /* ≥16px 避免 iOS 聚焦输入框时自动放大页面 */
+
+/* ---------- 竖屏手机：玩家列表改为顶部横向卡片条 ---------- */
+@media (max-width: 700px) {
+  #topbar {
+    height: auto; min-height: 46px; box-sizing: border-box;
+    padding: calc(4px + env(safe-area-inset-top)) 10px 4px;
+  }
+  .brand { display: none; }
+  .tb-left { gap: 10px; }
+  .icon-btn { width: 38px; height: 38px; font-size: 16px; } /* 触控目标 ≥38px */
+  .tb-timer, .timer-ring { width: 36px; height: 36px; }
+
+  #layout { display: flex; flex-direction: column; }
+  #stage { flex: 1; min-height: 0; } /* 舞台是 absolute 场景无内容高度，flex 列布局下必须显式占满剩余空间 */
+  .players-col {
+    flex: none; flex-direction: row; align-items: stretch;
+    overflow-x: auto; overflow-y: hidden; padding: 8px 10px; gap: 8px;
+    background: linear-gradient(180deg, rgba(16,22,38,.92), rgba(16,22,38,.7));
+    border-bottom: 1px solid var(--panel-line);
+    scrollbar-width: none;
+  }
+  .players-col::-webkit-scrollbar { display: none; }
+  .pcard { flex: none; min-width: 152px; padding: 7px 10px 6px; }
+  .pcard .ava { width: 30px; height: 30px; font-size: 16px; }
+  .pcard .nm { font-size: 13px; }
+  .pcard .cash { font-size: 14px; }
+
+  #actionbar {
+    min-height: 64px; gap: 10px;
+    padding: 8px 12px calc(8px + env(safe-area-inset-bottom));
+  }
+  #turn-indicator { min-width: 0; }
+  #turn-indicator .who { font-size: 14px; }
+  #turn-indicator .what { font-size: 11px; }
+  #action-area { flex-wrap: wrap; gap: 8px; }
+  .btn { padding: 10px 18px; font-size: 15px; letter-spacing: 1px; }
+
+  /* 大厅与弹窗 */
+  .lobby-box { padding: 26px 20px 22px; border-radius: 18px; }
+  .lobby-title h1 { font-size: 36px; }
+  .lobby-slogan { font-size: 14px; }
+  .field label { white-space: nowrap; }
+  .btn-row { flex-wrap: wrap; }
+  .btn-row .btn { flex: 1 1 auto; padding: 12px 14px; }
+  .tile-card { width: min(330px, 90vw); }
+  #log-panel { width: min(280px, 86vw); top: 54px; }
+}
+
+/* ---------- 横屏手机（矮视口）：玩家列表悬浮化，舞台全屏 ---------- */
+@media (max-height: 520px) and (orientation: landscape) {
+  #topbar { height: 40px; padding: 0 10px; }
+  .brand, .tb-pot { display: none; }
+  .tb-left { gap: 10px; }
+  .icon-btn { width: 32px; height: 32px; font-size: 14px; }
+  .tb-timer, .timer-ring { width: 32px; height: 32px; }
+
+  #layout { display: block; position: relative; }
+  #stage { position: absolute; inset: 0; }
+  .players-col {
+    position: absolute; left: 0; top: 0; bottom: 0; width: 148px; z-index: 15;
+    flex-direction: column; overflow-y: auto; overflow-x: hidden;
+    padding: 8px; gap: 6px;
+    background: rgba(10, 14, 26, .68); backdrop-filter: blur(10px);
+    border-right: 1px solid rgba(255,255,255,.07);
+  }
+  .pcard { padding: 6px 8px; border-radius: 10px; }
+  /* 两行紧凑卡：头像跨行，名字/金额上下排，保证名字完整可见 */
+  .pcard .prow1 { display: grid; grid-template-columns: 26px 1fr; column-gap: 7px; row-gap: 1px; align-items: center; }
+  .pcard .ava { grid-row: 1 / 3; width: 26px; height: 26px; font-size: 14px; }
+  .pcard .nm { font-size: 12px; }
+  .pcard .cash { font-size: 12px; }
+  .pcard .props-mini { display: none; }
+
+  #actionbar {
+    min-height: 54px; gap: 10px;
+    padding: 6px 12px calc(6px + env(safe-area-inset-bottom));
+  }
+  .btn { padding: 9px 16px; font-size: 14px; }
+  #turn-indicator { min-width: 0; }
+  #turn-indicator .who { font-size: 13.5px; }
+
+  /* 矮视口下的弹窗收缩 */
+  .card-face { width: min(300px, 78vw); height: min(430px, 82vh); }
+  .tile-card { width: min(300px, 78vw); }
 }

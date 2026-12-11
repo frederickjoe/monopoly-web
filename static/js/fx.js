@@ -223,7 +223,10 @@ async function runFx(fx) {
 
     case "turn":
       board.setActiveToken(fx.pid)
-      board.camReset()
+      // 轮到真人：镜头对准其棋子（等待操作期间看着自己的位置更直观）；
+      // 轮到电脑：回到全景给一拍全局视角
+      if (fx.pid === myPid()) board.camToToken(fx.pid, 1.55)
+      else board.camReset()
       sound.turn()
       {
         const p = state()?.players.find(p => p.pid === fx.pid)

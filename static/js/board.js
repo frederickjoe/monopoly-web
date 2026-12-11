@@ -268,7 +268,8 @@ export class Board {
   // 跟随棋盘平面上某点（部分偏移，保留环境感）
   camTo(planeX, planeY, zoom = 1.5) {
     if (!this.camEnabled) { this.camReset(); return }
-    const f = (this.fitBase || 0.5) * zoom
+    // zoomBoost: 小屏时提升跟随倍率，保证行动区域的可读性（fitBoard 里按视口设定）
+    const f = (this.fitBase || 0.5) * zoom * (this.zoomBoost || 1)
     const dx = planeX - 484, dy = planeY - 484
     const sx = (dx - dy) * 0.70711 * f
     const sy = (dx + dy) * 0.35355 * f
