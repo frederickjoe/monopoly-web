@@ -1,0 +1,15 @@
+services:
+  monopoly:
+    build: .
+    image: monopoly-web:latest
+    container_name: monopoly
+    ports:
+      - "8765:8000"   # 宿主机 8765 -> 容器 8000（与原开发端口一致）
+    restart: unless-stopped
+    healthcheck:
+      # slim 镜像没有 curl，用标准库做 HTTP 探活
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 5s

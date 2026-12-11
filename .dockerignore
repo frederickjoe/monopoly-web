@@ -1,0 +1,10 @@
+.git
+__pycache__
+*.pyc
+.venv
+browser-*.pid
+browser-*.log
+*.md
+docker-compose.yml
+Dockerfile
+.dockerignore
