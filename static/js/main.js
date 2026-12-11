@@ -128,6 +128,7 @@ setInterval(() => {
 }, 1000)
 
 function applyTiles(st) {
+  const canManage = st.turn_pid === myPid && ["turn", "buy", "debt", "jail"].includes(st.phase)
   for (const [tidStr, ts] of Object.entries(st.tiles)) {
     const el = board.tileEl(Number(tidStr))
     if (!el) continue
@@ -140,6 +141,8 @@ function applyTiles(st) {
     }
     el.classList.toggle("mortgaged", ts.mortgaged)
     el.classList.toggle("hl-buy", st.phase === "buy" && Number(tidStr) === st.buy_tile && st.turn_pid === myPid)
+    // 轮到自己时，绿色脉冲提示哪些地块已满足盖房条件
+    el.classList.toggle("can-build", canManage && ui.canBuildTile(st, myPid, tidStr))
   }
 }
 
@@ -168,7 +171,20 @@ const handlers = {
     const mine = Object.entries(S.tiles).filter(([, ts]) => ts.owner === myPid)
     if (!mine.length) { ui.toast("你名下还没有地产", "warn"); return }
     for (const [tid] of mine) board.tileEl(Number(tid))?.classList.add("sel")
-    ui.toast("点击高亮地块进行盖房 / 抵押 / 赎回", "info", 3000)
+    const buildable = ui.countBuildable(S, myPid)
+    if (buildable) {
+      ui.toast(`绿色闪烁地块可盖房，点击地块操作（${buildable} 处可建）`, "info", 4000)
+    } else {
+      const groupComplete = mine.some(([tid]) => {
+        const t = window.__TILES[tid]
+        const members = (t && t.group && window.__GROUPS[t.group]) || []
+        return members.length > 0 && members.every(x => S.tiles[String(x)].owner === myPid)
+      })
+      ui.toast(
+        groupComplete ? "同色系已集齐，但本组有抵押或现金不足，点击地块查看原因" : "盖房需先集齐同色系全部地块，点击地块查看详情",
+        "info", 4500
+      )
+    }
     setTimeout(() => mine.forEach(([tid]) => board.tileEl(Number(tid))?.classList.remove("sel")), 5000)
   },
 }
@@ -183,11 +199,14 @@ $("#board-surface").parentElement.addEventListener("click", async (e) => {
   const ts = S.tiles[String(tid)]
   const me = S.players.find(p => p.pid === myPid)
   if (!me) return
-  const tdef = t.group ? window.__GROUPS[t.group] : null
+  const tdef = t.group ? (window.__GROUPS[t.group] || []) : []
   ui.showTileModal(t, ts, {
     state: S, myPid, myMoney: me.money,
     canBuy: S.phase === "buy" && S.turn_pid === myPid && S.buy_tile === tid,
-    groupComplete: tdef ? tdef.every(x => S.tiles[String(x)].owner === myPid) : false,
+    groupComplete: tdef.length > 0 && tdef.every(x => S.tiles[String(x)].owner === myPid),
+    groupOwned: tdef.filter(x => S.tiles[String(x)].owner === myPid).length,
+    groupSize: tdef.length,
+    groupMortgaged: tdef.some(x => S.tiles[String(x)].mortgaged),
     houseCost: t.group ? HOUSE_COST[t.group] : 0,
     onAct: (act, tile) => {
       if (act === "buy") net.send({ type: "buy", val: true })

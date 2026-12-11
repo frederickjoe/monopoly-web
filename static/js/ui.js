@@ -162,6 +162,24 @@ function tweenCash(pid, target) {
 }
 
 // ============ 操作条 ============
+
+// 单个地块是否满足盖房条件：同色系全部持有、本组无抵押、尚未升到酒店
+export function canBuildTile(state, myPid, tid) {
+  const ts = state.tiles[String(tid)]
+  const t = window.__TILES[String(tid)]
+  if (!ts || ts.owner !== myPid) return false
+  if (!t || t.type !== "prop" || ts.houses >= 5 || ts.mortgaged) return false
+  const members = window.__GROUPS[t.group] || []
+  if (!members.length || members.some(x => state.tiles[String(x)].owner !== myPid)) return false
+  return !members.some(x => state.tiles[String(x)].mortgaged)
+}
+
+export function countBuildable(state, myPid) {
+  let n = 0
+  for (const tid of Object.keys(state.tiles)) if (canBuildTile(state, myPid, tid)) n++
+  return n
+}
+
 export function renderActions(state, myPid, handlers) {
   const area = $("#action-area")
   const ind = $("#turn-indicator")
@@ -176,7 +194,7 @@ export function renderActions(state, myPid, handlers) {
   if (ph === "turn" || ph === "buy" || ph === "jail" || ph === "debt") {
     who = cur ? `${cur.emoji} ${escapeHtml(cur.name)}` : ""
     const fresh = cur && Number(state.dice[0]) === 0
-    what = ph === "turn" ? (fresh ? "等待掷骰" : (state.my_extra ? "双数奖励，再掷一次" : "经营阶段，可点自己的地块盖房/抵押")) :
+    what = ph === "turn" ? (fresh ? "等待掷骰（也可先经营资产）" : (state.my_extra ? "双数奖励，再掷一次" : "经营阶段，可点自己的地块盖房/抵押")) :
       ph === "buy" ? "决定是否购买地产" :
       ph === "jail" ? "监狱抉择" :
       ph === "debt" ? `需要筹款 ${fmtMoney(state.debt.amount)}` : ""
@@ -193,13 +211,16 @@ export function renderActions(state, myPid, handlers) {
     } else {
       if (state.my_extra) addBtn(area, "🎲 再掷一次", "gold", handlers.roll)
       addBtn(area, "➡️ 结束回合", "gray", handlers.endTurn)
-      addBtn(area, "🛠 经营资产", "blue", handlers.manageOverview)
     }
+    // 掷骰前后都可以经营；能盖房时直接把数量写在按钮上，避免玩家找不到入口
+    const buildable = countBuildable(state, myPid)
+    addBtn(area, buildable ? `🛠 经营资产（${buildable} 处可盖房）` : "🛠 经营资产", "blue", handlers.manageOverview)
   } else if (ph === "buy" && myTurn) {
     const t = window.__TILES[state.buy_tile]
     const canBuy = me.money >= t.price
     addBtn(area, `✅ 买下【${t.name}】 ${fmtMoney(t.price)}`, canBuy ? "green" : "gray", handlers.buy, !canBuy)
     addBtn(area, "❌ 放弃", "gray", handlers.decline)
+    addBtn(area, "🛠 经营资产", "blue", handlers.manageOverview)
   } else if (ph === "jail" && myTurn) {
     addBtn(area, "💰 交保释 ￥500", "gold", () => handlers.jail("pay"), me.money < 500)
     if (me.get_out_cards > 0) addBtn(area, "🎫 使用出狱许可证", "green", () => handlers.jail("card"))
@@ -231,15 +252,23 @@ export function showTileModal(t, ts, opts) {
     acts.push(`<button class="btn green" data-act="buy" ${opts.myMoney < t.price ? "disabled" : ""}>买下 ${fmtMoney(t.price)}</button>`)
     acts.push(`<button class="btn gray" data-act="decline">放弃</button>`)
   }
-  if (mine && myTurn && ["turn", "debt", "jail"].includes(opts.state.phase)) {
-    if (t.type === "prop" && opts.groupComplete && ts.houses < 5)
-      acts.push(`<button class="btn green" data-act="build" ${opts.myMoney < opts.houseCost ? "disabled" : ""}>盖房 ${fmtMoney(opts.houseCost)}</button>`)
+  if (mine && myTurn && ["turn", "buy", "debt", "jail"].includes(opts.state.phase)) {
+    if (t.type === "prop" && ts.houses < 5) {
+      // 盖房条件不满足时也保留按钮并说明原因，避免玩家以为没有这个功能
+      const reason = !opts.groupComplete
+        ? `需集齐同色系 ${opts.groupOwned}/${opts.groupSize}`
+        : opts.groupMortgaged ? "同色系有抵押，请先赎回"
+        : opts.myMoney < opts.houseCost ? "现金不足" : ""
+      acts.push(`<button class="btn green" data-act="build" ${reason ? "disabled" : ""}>盖房 ${fmtMoney(opts.houseCost)}${reason ? `（${reason}）` : ""}</button>`)
+    }
     if (t.type === "prop" && ts.houses > 0)
       acts.push(`<button class="btn blue" data-act="sell_house">拆房 +${fmtMoney(opts.houseCost / 2)}</button>`)
     if (!ts.mortgaged && ts.houses === 0)
       acts.push(`<button class="btn gray" data-act="mortgage">抵押 +${fmtMoney(t.price / 2)}</button>`)
     if (ts.mortgaged)
       acts.push(`<button class="btn gold" data-act="unmortgage" ${opts.myMoney < Math.floor(t.price / 2 * 1.1) ? "disabled" : ""}>赎回 −${fmtMoney(Math.floor(t.price / 2 * 1.1))}</button>`)
+  } else if (mine && t.type === "prop" && !myTurn) {
+    acts.push(`<span class="hint">轮到你行动时才能盖房 / 抵押</span>`)
   }
   card.innerHTML = `
     <div class="tc-head" style="--g:${tileColor(t)};background:${tileColor(t)}">

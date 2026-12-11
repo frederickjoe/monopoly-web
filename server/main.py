@@ -8,6 +8,7 @@ import time
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.websockets import WebSocketDisconnected
 
 from .engine import Room
 
@@ -127,7 +128,8 @@ async def ws_endpoint(ws: WebSocket):
                 break
             else:
                 await ws.send_json({"type": "error", "msg": f"未知消息 {mtype}"})
-    except WebSocketDisconnect:
+    except (WebSocketDisconnect, WebSocketDisconnected):
+        # 客户端正常断开（不同 starlette 版本抛出的异常类型不同）
         pass
     except Exception:
         import traceback

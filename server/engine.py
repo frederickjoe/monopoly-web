@@ -12,14 +12,43 @@ from .board import (
 
 MAX_PLAYERS = 6
 TURN_SECONDS = 60          # 回合操作超时
-# 拟人节奏：机器人各决策动作前的停顿(下限, 随机抖动)，让服务端事件产生速率
-# 接近前端动画播放速率，避免 fx 队列积压触发加速/丢动画（"电脑行动过快"的观感）
-PACE_ROLL = (0.9, 0.7)     # 掷骰前
-PACE_BUILD = (0.9, 0.4)    # 盖房动画后、掷骰前
-PACE_ENDTURN = (1.8, 0.8)  # 经营窗口结束回合前（等落地/租金动画播完）
-PACE_BUY = (1.2, 0.6)      # 买地决策前
-PACE_JAIL = (1.1, 0.5)     # 监狱抉择前
-PACE_DEBT = (0.8, 0.4)     # 紧急筹款（不宣拖太久）
+# 拟人节奏：机器人各决策动作前的停顿(下限, 随机抖动)。
+# 事件本身的播放节奏由下方 FX_MS 控制，这里的停顿只负责"思考感"，
+# 不再承担等待动画的职责（动画等待已下沉到 Room.fx，避免双重延时）。
+PACE_ROLL = (0.35, 0.25)     # 掷骰前
+PACE_BUILD = (0.25, 0.2)     # 盖房动画后、掷骰前
+PACE_ENDTURN = (0.35, 0.25)  # 经营窗口结束回合前
+PACE_BUY = (0.5, 0.3)        # 买地决策前
+PACE_JAIL = (0.6, 0.3)       # 监狱抉择前
+PACE_DEBT = (0.35, 0.25)     # 紧急筹款（不宣拖太久）
+
+# 前端动画播放时长(ms)：Room.fx 广播事件后按此停留，等动画播完再推下一个事件。
+# 数值镜像 static/js/fx.js 与 static/js/board.js 的实际播放时间，改动前端动画时请同步。
+# 调用处传入的 dur 只作为该表之外的兜底，kind 在表内时以表为准。
+FX_MS = {
+    "game_start": 600,
+    "dice": 1300,        # board.rollDice：950ms 翻滚 + 350ms 定格
+    "land": 300,
+    "buy": 500,
+    "cash": 600,
+    "pot": 500,
+    "rent_flash": 650,
+    "card": 2500,        # 卡牌弹窗停留
+    "build": 650,
+    "sell_house": 450,
+    "mortgage": 450,
+    "unmortgage": 450,
+    "jail": 800,
+    "jail_free": 600,
+    "turn": 450,
+    "round": 350,
+    "bankrupt": 1200,
+    "game_over": 1500,
+}
+FX_DEFAULT_MS = 120          # 未知事件的最小停顿
+FX_SLACK_MS = 60             # 网络/渲染抖动余量：确保停顿覆盖动画全程
+MOVE_STEP_MS = 155           # 前端棋子逐格跳跃的间隔
+MOVE_PASS_GO_MS = 400        # 经过起点的额外飘字停顿
 
 PHASE_LOBBY = "lobby"
 PHASE_TURN = "turn"        # 等待掷骰（可经营）
@@ -130,7 +159,22 @@ class Room:
             )
 
     async def fx(self, kind: str, dur: int = 0, **data):
-        await self.broadcast({"type": "fx", "kind": kind, "dur": dur, **data})
+        """广播动画事件，并按前端实际播放时长停顿。
+
+        时长以 FX_MS 表为准（move 按路径格数动态计算），保证后续事件在动画播完
+        之后才推送，前端队列不会积压加速或丢弃装饰动画。
+        """
+        ms = self._fx_duration(kind, data, dur)
+        await self.broadcast({"type": "fx", "kind": kind, "dur": ms, **data})
+        if ms > 0:
+            await asyncio.sleep(ms / 1000)
+
+    @staticmethod
+    def _fx_duration(kind: str, data: dict, fallback: int = 0) -> int:
+        if kind == "move":
+            steps = len(data.get("path") or [])
+            return steps * MOVE_STEP_MS + (MOVE_PASS_GO_MS if data.get("pass_go") else 0) + FX_SLACK_MS
+        return FX_MS.get(kind, fallback or FX_DEFAULT_MS) + FX_SLACK_MS
 
     async def log(self, text: str, kind: str = "info"):
         entry = {"text": text, "kind": kind, "ts": int(time.time() * 1000)}
@@ -165,12 +209,14 @@ class Room:
 
     # ---------- 定时器 ----------
 
-    def set_deadline(self, seconds: float):
+    async def set_deadline(self, seconds: float):
         self.cancel_deadline()
         self.deadline_ts = time.time() + seconds
         task = asyncio.create_task(self._after_timeout(seconds))
         task.add_done_callback(self._task_dead)
         self.deadline_task = task
+        # 立即把最新倒计时同步给客户端，避免等待阶段沿用上一回合的剩余时间
+        await self.snap()
 
     def _task_dead(self, task):
         if task.cancelled():
@@ -383,9 +429,7 @@ class Room:
             await self.fx("game_start", 1200)
             await self.log("🎉 对局开始！祝你财源滚滚", "good")
             await self.fx("turn", 700, pid=self.turn_pid, phase=self.phase)
-            await self.snap()
-            self.set_deadline(TURN_SECONDS)
-            await self.snap()
+            await self.set_deadline(TURN_SECONDS)
             self._schedule_bot()
 
     # ---------- 资产计算 ----------
@@ -510,8 +554,7 @@ class Room:
                 self.phase = PHASE_BUY
                 price = t["price"]
                 await self.log(f"🏷 {p.name} 抵达无主地产【{t['name']}】(￥{price})", "info")
-                await self.snap()
-                self.set_deadline(TURN_SECONDS)
+                await self.set_deadline(TURN_SECONDS)
                 self._schedule_bot()
                 return
             if ts.owner == p.pid:
@@ -527,11 +570,15 @@ class Room:
         elif t["type"] == "tax":
             await self._pay(p, t["amount"], None, t["name"])
         elif t["type"] == "chance":
-            await self._draw_card(p, "chance")
+            # 卡牌可能自带移动/入狱，由 _draw_card 自己完成后续结算并推进回合
+            if await self._draw_card(p, "chance"):
+                return
         elif t["type"] == "fate":
-            await self._draw_card(p, "fate")
+            if await self._draw_card(p, "fate"):
+                return
         elif t["type"] == "gotojail":
             await self._send_to_jail(p)
+            return
         elif t["type"] == "parking":
             if self.pot > 0:
                 await self._earn(p, self.pot, "喜提免费停车奖池")
@@ -544,7 +591,7 @@ class Room:
             await self.log("🏁 稳稳落在起点", "info")
 
         if self.phase == PHASE_DEBT:
-            self.set_deadline(TURN_SECONDS)
+            await self.set_deadline(TURN_SECONDS)
             self._schedule_bot()
             return
         await self._after_resolve(p)
@@ -557,8 +604,7 @@ class Room:
             self.phase = PHASE_TURN
             await self.log(f"🎲 {p.name} 掷出双数，再掷一次！", "good")
             await self.fx("turn", 700, pid=p.pid, phase=self.phase)
-            await self.snap()
-            self.set_deadline(TURN_SECONDS)
+            await self.set_deadline(TURN_SECONDS)
             self._schedule_bot()
         else:
             await self._next_turn(p)
@@ -588,8 +634,7 @@ class Room:
             self.phase = PHASE_TURN
             await self.log(f"▶️ 轮到 {np.name} 行动", "info")
         await self.fx("turn", 700, pid=np.pid, phase=self.phase)
-        await self.snap()
-        self.set_deadline(TURN_SECONDS)
+        await self.set_deadline(TURN_SECONDS)
         self._schedule_bot()
 
     # ---------- 购买 ----------
@@ -654,15 +699,14 @@ class Room:
     async def _jail_pay(self, p: Player):
         ok = await self._pay(p, TAX_BAIL, None, "保释金")
         if not ok:
-            self.set_deadline(TURN_SECONDS)
+            await self.set_deadline(TURN_SECONDS)
             return
         p.in_jail = False
         p.jail_turns = 0
         self.dice = (0, 0)
         await self.log(f"🔓 {p.name} 交了保释金出狱，开始行动", "good")
         self.phase = PHASE_TURN
-        await self.snap()
-        self.set_deadline(TURN_SECONDS)
+        await self.set_deadline(TURN_SECONDS)
         self._schedule_bot()
 
     async def _jail_card(self, p: Player):
@@ -676,8 +720,7 @@ class Room:
         await self.fx("jail_free", 800, pid=p.pid)
         await self.log(f"🎫 {p.name} 使用许可证出狱，开始行动", "good")
         self.phase = PHASE_TURN
-        await self.snap()
-        self.set_deadline(TURN_SECONDS)
+        await self.set_deadline(TURN_SECONDS)
         self._schedule_bot()
 
     async def _jail_roll(self, p: Player, dice=None):
@@ -705,7 +748,7 @@ class Room:
             if p.jail_turns >= 3:
                 await self._pay(p, TAX_BAIL, None, "第三次尝试失败，强制保释")
                 if self.phase == PHASE_DEBT:
-                    self.set_deadline(TURN_SECONDS)
+                    await self.set_deadline(TURN_SECONDS)
                     self._schedule_bot()
                     return
                 p.in_jail = False
@@ -729,11 +772,19 @@ class Room:
                 return
             t = TILES[tile]
             if act == "build":
-                if t["type"] != "prop" or not self.group_complete(t["group"], pid) or ts.mortgaged:
+                if t["type"] != "prop":
+                    return
+                if not self.group_complete(t["group"], pid):
+                    await self.send_to(pid, {"type": "error", "msg": "盖房需集齐同色系全部地块"})
+                    return
+                if ts.mortgaged:
+                    await self.send_to(pid, {"type": "error", "msg": "抵押中的地块不能盖房，请先赎回"})
                     return
                 if any(self.board[x].mortgaged for x in GROUP_MEMBERS[t["group"]]):
+                    await self.send_to(pid, {"type": "error", "msg": "同色系中有抵押地块，请先赎回"})
                     return
                 if ts.houses >= 5:
+                    await self.send_to(pid, {"type": "error", "msg": "该地块已是酒店，无法继续加盖"})
                     return
                 cost = HOUSE_COST[t["group"]]
                 if p.money < cost:
@@ -746,6 +797,7 @@ class Room:
                 await self.log(f"🏗 {p.name} 在【{t['name']}】建成{name}（￥{cost}）", "good")
             elif act == "sell_house":
                 if t["type"] != "prop" or ts.houses <= 0:
+                    await self.send_to(pid, {"type": "error", "msg": "该地块没有可拆除的建筑"})
                     return
                 ts.houses -= 1
                 refund = HOUSE_COST[t["group"]] // 2
@@ -753,7 +805,11 @@ class Room:
                 await self.fx("sell_house", 700, tile=tile, houses=ts.houses, pid=pid, amount=refund)
                 await self.log(f"🏚 {p.name} 拆售【{t['name']}】建筑 +￥{refund}", "info")
             elif act == "mortgage":
-                if ts.mortgaged or ts.houses > 0:
+                if ts.mortgaged:
+                    await self.send_to(pid, {"type": "error", "msg": "该地块已抵押"})
+                    return
+                if ts.houses > 0:
+                    await self.send_to(pid, {"type": "error", "msg": "请先拆除建筑再抵押"})
                     return
                 ts.mortgaged = True
                 v = t["price"] // 2
@@ -869,7 +925,8 @@ class Room:
 
     # ---------- 卡牌 ----------
 
-    async def _draw_card(self, p: Player, deck: str):
+    async def _draw_card(self, p: Player, deck: str) -> bool:
+        """抽卡并结算。返回 True 表示卡牌触发了移动/入狱并已自行推进回合。"""
         cards = CHANCE_CARDS if deck == "chance" else FATE_CARDS
         pile = self.chance_deck if deck == "chance" else self.fate_deck
         if not pile:
@@ -915,7 +972,7 @@ class Room:
             await self.log(f"🎫 {p.name} 获得免费出狱许可证", "good")
         if "to_jail" in card:
             await self._send_to_jail(p)
-            return
+            return True
         if "move_to" in card:
             dest = card["move_to"]
             path = []
@@ -933,7 +990,7 @@ class Room:
             await self.fx("move", 150 * max(steps, 1) + 250, pid=p.pid, path=path, pass_go=pass_go)
             await self.snap()
             await self._resolve_tile(p, dice_total=sum(self.dice) or 7)
-            return
+            return True
         if "move_back" in card:
             steps = card["move_back"]
             path = [(p.pos - i) % 40 for i in range(steps, 0, -1)]
@@ -941,7 +998,8 @@ class Room:
             await self.fx("move", 150 * steps + 250, pid=p.pid, path=path, pass_go=False)
             await self.snap()
             await self._resolve_tile(p, dice_total=sum(self.dice) or 7)
-            return
+            return True
+        return False
 
     # ---------- 结束回合 ----------
 
