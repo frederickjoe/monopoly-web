@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>大富翁 · 城市之争</title>
+<link rel="stylesheet" href="/static/css/style.css">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🎲</text></svg>">
+</head>
+<body>
+
+<!-- ========== 大厅 ========== -->
+<div id="lobby" class="screen">
+  <div class="lobby-glow"></div>
+  <div class="lobby-box">
+    <div class="lobby-title">
+      <span class="dice-icon die-l">⚄</span>
+      <h1>大富翁<span class="sub">· 城市之争 ·</span></h1>
+      <span class="dice-icon die-r">⚅</span>
+    </div>
+    <p class="lobby-slogan">掷骰 · 置地 · 收租 · 称霸全城</p>
+
+    <div id="lobby-entry" class="entry-panel">
+      <div class="field">
+        <label>你的昵称</label>
+        <input id="inp-name" maxlength="12" placeholder="例如：地产大亨" autocomplete="off">
+      </div>
+      <div class="field" id="field-code" style="display:none">
+        <label>房间号</label>
+        <input id="inp-code" maxlength="4" placeholder="4 位房间号" autocomplete="off">
+      </div>
+      <div class="btn-row">
+        <button id="btn-create" class="btn gold">创建房间</button>
+        <button id="btn-join" class="btn blue">加入房间</button>
+      </div>
+      <div class="lobby-rules">
+        <h3>玩法速览</h3>
+        <ul>
+          <li>🎲 掷骰前进，经过起点领 ￥2000 薪金</li>
+          <li>🏷 无主地产可购入，踩他人地盘付租金</li>
+          <li>🏗 集齐同色地块可盖房收租，升到酒店</li>
+          <li>🃏 机会与命运卡片，惊喜与意外并存</li>
+          <li>🚔 三次双数入狱，交 ￥500 保释可脱身</li>
+          <li>🏆 破产出局，坚持到最后的玩家获胜</li>
+        </ul>
+      </div>
+    </div>
+
+    <div id="lobby-room" class="room-panel" style="display:none">
+      <div class="room-code-row">
+        <div class="room-code-label">房间号</div>
+        <div id="room-code" class="room-code">----</div>
+        <button id="btn-copy" class="btn small">复制</button>
+      </div>
+      <div class="room-settings" id="room-settings">
+        <span class="settings-label">起始资金</span>
+        <div class="seg" id="seg-money">
+          <button data-v="10000">￥10000</button>
+          <button data-v="15000" class="on">￥15000</button>
+          <button data-v="20000">￥20000</button>
+        </div>
+      </div>
+      <div id="player-slots" class="player-slots"></div>
+      <div class="btn-row">
+        <button id="btn-addbot" class="btn blue">＋ 添加电脑</button>
+        <button id="btn-ready" class="btn gray">准备</button>
+        <button id="btn-start" class="btn gold" disabled>开始对局</button>
+      </div>
+      <div class="lobby-tip">把房间号告诉朋友，或添加电脑开始练习赛（2-6 人）</div>
+    </div>
+  </div>
+</div>
+
+<!-- ========== 对局 ========== -->
+<div id="game" class="screen" style="display:none">
+  <header id="topbar">
+    <div class="tb-left">
+      <span class="brand">大富翁</span>
+      <span class="tb-room">房间 <b id="hud-code">----</b></span>
+      <span class="tb-round">第 <b id="hud-round">1</b> 轮</span>
+      <span class="tb-pot" id="hud-pot-wrap">🎁 奖池 <b id="hud-pot">0</b></span>
+    </div>
+    <div class="tb-timer" id="hud-timer-wrap"><svg viewBox="0 0 36 36" class="timer-ring"><circle class="ring-bg" cx="18" cy="18" r="15.5"/><circle class="ring-fg" id="timer-ring" cx="18" cy="18" r="15.5"/></svg><span id="hud-timer">60</span></div>
+    <div class="tb-right">
+      <button id="btn-cam" class="icon-btn" title="镜头跟随">🎥</button>
+      <button id="btn-sound" class="icon-btn" title="音效">🔊</button>
+      <button id="btn-log" class="icon-btn" title="日志">📜</button>
+      <button id="btn-help" class="icon-btn" title="规则">❔</button>
+      <button id="btn-exit" class="icon-btn danger" title="退出">🚪</button>
+    </div>
+  </header>
+
+  <div id="layout">
+    <aside id="players-left" class="players-col"></aside>
+
+    <main id="stage">      <div id="scene">
+        <div id="board3d">
+          <div class="board-frame"></div>
+          <div class="board-surface" id="board-surface"></div>
+          <div id="tiles"></div>
+          <div id="buildings"></div>
+          <div id="tokens"></div>
+          <div id="board-center">
+            <div class="bc-wrap">
+              <div class="bc-logo"><span>大</span><span>富</span><span>翁</span></div>
+              <div class="bc-dice">
+                <div class="dice-slot">
+                  <div class="dice-shadow"></div>
+                  <div class="dice" id="dice-a"></div>
+                </div>
+                <div class="dice-slot">
+                  <div class="dice-shadow"></div>
+                  <div class="dice" id="dice-b"></div>
+                </div>
+              </div>
+              <div class="bc-banner" id="bc-banner"></div>
+            </div>
+          </div>
+          <div id="floaters"></div>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <div id="log-panel" class="log-panel hidden">
+    <div class="log-head">对局记录 <button id="log-close">✕</button></div>
+    <div id="log-list"></div>
+  </div>
+
+  <footer id="actionbar">
+    <div id="turn-indicator"></div>
+    <div id="action-area"></div>
+  </footer>
+
+  <div id="toasts"></div>
+
+  <!-- 卡牌弹窗 -->
+  <div id="card-modal" class="modal hidden">
+    <div class="card3d" id="card-3d">
+      <div class="card-face card-front">
+        <div class="card-type" id="card-type">机会</div>
+        <div class="card-big-icon" id="card-icon">❓</div>
+        <div class="card-text" id="card-text"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 地产详情弹窗 -->
+  <div id="tile-modal" class="modal hidden">
+    <div class="tile-card" id="tile-card"></div>
+  </div>
+
+  <!-- 玩家详情弹窗 -->
+  <div id="player-modal" class="modal hidden">
+    <div class="tile-card player-detail" id="player-detail"></div>
+  </div>
+
+  <!-- 结算弹窗 -->
+  <div id="over-modal" class="modal hidden">
+    <div class="over-card">
+      <div class="over-crown">👑</div>
+      <h2 id="over-title">对局结束</h2>
+      <div id="over-ranking"></div>
+      <button id="btn-again" class="btn gold">再来一局</button>
+    </div>
+  </div>
+
+  <!-- 规则弹窗 -->
+  <div id="help-modal" class="modal hidden">
+    <div class="help-card">
+      <h2>📖 规则说明</h2>
+      <div class="help-body">
+        <p><b>目标</b>：让其他玩家全部破产，你就是最后的赢家。</p>
+        <p><b>回合</b>：轮到你时点击「掷骰子」，掷出双数可再行动一次（连续三次双数会被送进监狱）。</p>
+        <p><b>地产</b>：落在无主地块可选择购买；踩到别人的地要按等级付租金，集齐同色系租金翻倍。</p>
+        <p><b>经营</b>：集齐同色系后可在自己回合盖房（最高升级酒店），也可抵押地产换取现金（赎回加 10% 手续费）。</p>
+        <p><b>车站</b>：拥有越多车站，租金越高（250 / 500 / 1000 / 2000）。</p>
+        <p><b>公用事业</b>：拥有一家按骰子点数 ×4 收费，两家全占 ×10。</p>
+        <p><b>监狱</b>：可以选择交 ￥500 保释、使用出狱许可证、或掷双数越狱（三次失败强制保释）。</p>
+        <p><b>奖池</b>：税款与罚款进入免费停车奖池，踩中「免费停车」独享全部奖金。</p>
+        <p><b>破产</b>：现金不够付账时可拆房、抵押筹款；仍然资不抵债即宣告破产，资产转给债主或银行。</p>
+      </div>
+      <button class="btn blue" onclick="document.getElementById('help-modal').classList.add('hidden')">明白了</button>
+    </div>
+  </div>
+</div>
+
+<div id="conn-mask" class="conn-mask hidden"><div class="conn-box">⚡ 正在连接服务器…</div></div>
+
+<script type="module" src="/static/js/main.js"></script>
+</body>
+</html>

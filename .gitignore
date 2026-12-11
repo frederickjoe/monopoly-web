@@ -1,0 +1,6 @@
+__pycache__/
+*.pyc
+.venv/
+browser-*.pid
+browser-*.log
+.DS_Store
