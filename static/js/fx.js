@@ -226,7 +226,7 @@ async function runFx(fx) {
       // 轮到真人：镜头对准其棋子（等待操作期间看着自己的位置更直观）；
       // 轮到电脑：回到全景给一拍全局视角
       if (fx.pid === myPid()) board.camToToken(fx.pid, 1.55)
-      else board.camReset()
+      else board.camHome()   // 手动视角下不抢镜头
       sound.turn()
       {
         const p = state()?.players.find(p => p.pid === fx.pid)
@@ -251,7 +251,7 @@ async function runFx(fx) {
       break
 
     case "game_over": {
-      board.camReset()
+      board.camHome()
       const my = myPid()
       const win = fx.ranking && fx.ranking[0] && fx.ranking[0].pid === my
       if (win) sound.win(); else sound.turn()

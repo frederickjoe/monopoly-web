@@ -124,6 +124,9 @@ async def ws_endpoint(ws: WebSocket):
                 await room.action_settle(pid)
             elif mtype == "end_turn":
                 await room.action_end_turn(pid)
+            elif mtype == "quit":
+                await room.quit(pid)
+                break
             elif mtype == "leave":
                 break
             else:

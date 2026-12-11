@@ -337,6 +337,30 @@ class Room:
                 await self.log(f"🚪 {p.name} 断线，进入托管模式", "warn")
                 await self.snap()
 
+    def _drop_lobby_player(self, pid):
+        """把玩家移出大厅座位，并把房主转给剩余真人（没有真人则转给首位）"""
+        p = self.players.get(pid)
+        if not p:
+            return None
+        if (p.lobby_gc_task and not p.lobby_gc_task.done()
+                and p.lobby_gc_task is not asyncio.current_task()):
+            p.lobby_gc_task.cancel()
+        if pid in self.order:
+            self.order.remove(pid)
+        self.players.pop(pid, None)
+        for i, q in enumerate(self.order):
+            self.players[q].idx = i
+        if self.host_pid == pid:
+            humans = [q for q in self.order
+                      if not self.players[q].is_bot and self.players[q].connected]
+            if not humans:
+                humans = [q for q in self.order if not self.players[q].is_bot]
+            # 只剩电脑时不把房主交给机器人，留给下一个加入的真人
+            self.host_pid = humans[0] if humans else None
+            if self.host_pid:
+                self.players[self.host_pid].is_host = True
+        return p
+
     async def _lobby_reap(self, pid):
         """大厅掉线宽限结束：仍未重连则移出房间，房主优先传给真人"""
         try:
@@ -345,19 +369,25 @@ class Room:
                 p = self.players.get(pid)
                 if not p or p.connected or self.phase != PHASE_LOBBY:
                     return
-                self.order.remove(pid)
-                del self.players[pid]
-                for i, q in enumerate(self.order):
-                    self.players[q].idx = i
-                if self.host_pid == pid and self.order:
-                    humans = [q for q in self.order if not self.players[q].is_bot]
-                    self.host_pid = humans[0] if humans else self.order[0]
-                    self.players[self.host_pid].is_host = True
-                await self.log(f"🚪 {p.name} 重连超时，已移出房间", "warn")
+                name = p.name
+                self._drop_lobby_player(pid)
+                await self.log(f"🚪 {name} 重连超时，已移出房间", "warn")
                 await self.snap()
         except Exception:
             import traceback
             print(f"[room {self.code}] lobby reap error:\n{traceback.format_exc()}", flush=True)
+
+    async def quit(self, pid):
+        """玩家主动退出大厅：不保留重连宽限，立即释放座位"""
+        async with self.lock:
+            if self.phase != PHASE_LOBBY:
+                return
+            p = self._drop_lobby_player(pid)
+            if not p:
+                return
+            self.clients.pop(pid, None)
+            await self.log(f"🚪 {p.name} 退出了房间", "info")
+            await self.snap()
 
     async def kick_client(self, pid):
         """websocket 断开但玩家可能重连，仅解绑"""

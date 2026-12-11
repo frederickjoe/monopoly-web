@@ -19,7 +19,7 @@ export function tileColor(t) {
 }
 
 // ============ 大厅 ============
-export function initLobby({ myPid, onCreate, onJoin, onCopy, onAddBot, onReady, onStart, onRemoveBot, onSetting }) {
+export function initLobby({ myPid, onCreate, onJoin, onCopy, onAddBot, onReady, onStart, onRemoveBot, onSetting, onLeaveRoom }) {
   const saved = localStorage.getItem("mono_name") || ""
   $("#inp-name").value = saved
   $("#btn-create").onclick = () => { saveName(); onCreate($("#inp-name").value.trim()) }
@@ -35,6 +35,7 @@ export function initLobby({ myPid, onCreate, onJoin, onCopy, onAddBot, onReady, 
   $("#btn-addbot").onclick = () => onAddBot()
   $("#btn-ready").onclick = () => onReady()
   $("#btn-start").onclick = () => onStart()
+  $("#btn-leave-room").onclick = () => onLeaveRoom()
   for (const b of document.querySelectorAll("#seg-money button")) {
     b.onclick = () => onSetting("start_money", Number(b.dataset.v))
   }
@@ -50,6 +51,12 @@ export function showRoomPanel(code) {
   $("#lobby-entry").style.display = "none"
   $("#lobby-room").style.display = ""
   $("#room-code").textContent = code
+}
+
+// 退出房间后回到昵称/房间号入口
+export function showLobbyEntry() {
+  $("#lobby-room").style.display = "none"
+  $("#lobby-entry").style.display = ""
 }
 
 export function renderLobby(state, myPid) {

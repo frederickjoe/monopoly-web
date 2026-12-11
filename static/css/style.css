@@ -130,6 +130,7 @@ button { font-family: inherit; cursor: pointer; }
 .slot .kick:hover { color: var(--red); }
 .slot.empty { justify-content: center; color: #556; border-style: dashed; font-size: 13px; }
 .lobby-tip { margin-top: 12px; font-size: 12px; color: #6b7488; }
+.room-leave { margin-top: 14px; }
 
 /* ==================== 对局布局 ==================== */
 #game { position: fixed; inset: 0; display: flex; flex-direction: column; }
@@ -207,7 +208,9 @@ button { font-family: inherit; cursor: pointer; }
 @keyframes pulse-line { 50% { opacity: .4; } }
 
 /* ==================== 舞台与 2.5D 棋盘 ==================== */
-#stage { position: relative; overflow: hidden; }
+/* 拖动平移 / 缩放视角：禁止浏览器默认手势与文字选中 */
+#stage { position: relative; overflow: hidden; touch-action: none; user-select: none; cursor: grab; }
+#stage:active { cursor: grabbing; }
 #scene {
   position: absolute; inset: 0; overflow: visible;
   perspective: 1800px; perspective-origin: 50% 45%;
@@ -217,15 +220,22 @@ button { font-family: inherit; cursor: pointer; }
   width: var(--board); height: var(--board);
   margin: calc(var(--board) / -2) 0 0 calc(var(--board) / -2);
   transform-style: preserve-3d;
+  /* 默认视角：--tilt 越小越“正对”棋盘；--yaw 为等轴旋转，--spin 是玩家旋转增量 */
+  --tilt: 50deg;
+  --yaw: 45deg;
+  --spin: 0deg;
+  --yaw-total: calc(var(--yaw) + var(--spin));
   /* 必须用 scale3d 三轴等比缩放：2D scale() 不缩放 Z 轴，会导致
      骰子/建筑等 translateZ 高度不随镜头远近变化（拉远时立方体被拉成长方体） */
   --k: calc(var(--fit, 1) * var(--cam-zoom, 1));
   transform: translate3d(var(--cam-x, 0px), var(--cam-y, 0px), 0)
-             rotateX(60deg) rotateZ(45deg)
+             rotateX(var(--tilt)) rotateZ(var(--yaw-total))
              scale3d(var(--k), var(--k), var(--k));
   transition: transform .85s cubic-bezier(.25, .7, .3, 1);
   will-change: transform;
 }
+/* 手动拖动时关闭过渡，保证跟手 */
+#board3d.no-anim { transition: none !important; }
 
 .board-frame {
   position: absolute; inset: -26px; border-radius: 18px;
@@ -355,7 +365,7 @@ button { font-family: inherit; cursor: pointer; }
 }
 .bc-wrap {
   width: 560px; height: 560px;
-  transform: rotateZ(-45deg);
+  transform: rotateZ(calc(-1 * var(--yaw)));
   transform-style: preserve-3d;
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 40px;
 }
@@ -424,8 +434,8 @@ button { font-family: inherit; cursor: pointer; }
 .dice-slot:has(.dice.rolling) .dice-shadow { transform: translateZ(1.5px) scale(.55); opacity: .55; }
 .dice .total-tip {
   position: absolute; left: 50%; top: -6px;
-  /* 抵消棋盘 60° 俯角后抬升到骰子上方，文字正对屏幕 */
-  transform: translateX(-50%) rotateX(-60deg) translateZ(130px);
+  /* 抵消棋盘俯仰与玩家旋转后抬升到骰子上方，文字正对屏幕 */
+  transform: translateX(-50%) rotateZ(calc(-1 * var(--spin, 0deg))) rotateX(calc(-1 * var(--tilt))) translateZ(130px);
   font-size: 22px; font-weight: 900; color: #fff; text-shadow: 0 2px 8px #000;
   animation: tipUp 1.4s ease forwards; pointer-events: none;
 }
@@ -490,17 +500,17 @@ button { font-family: inherit; cursor: pointer; }
 .floater {
   position: absolute; font-size: 28px; font-weight: 900; letter-spacing: 1px;
   text-shadow: 0 2px 6px rgba(0,0,0,.8); white-space: nowrap;
-  /* 抵消棋盘 rotateX(60)rotateZ(45)：文字完全面向镜头、屏幕水平 */
-  transform: rotateZ(-45deg) rotateX(-60deg) translate(-50%, -100%);
+  /* 抵消棋盘俯仰与旋转：文字完全面向镜头、屏幕水平 */
+  transform: rotateZ(calc(-1 * var(--yaw-total))) rotateX(calc(-1 * var(--tilt))) translate(-50%, -100%);
   animation: floatUp 1.6s ease forwards;
 }
 .floater.plus { color: #7bed9f; }
 .floater.minus { color: #ff7f6e; }
 .floater.gold { color: var(--gold); font-size: 34px; }
 @keyframes floatUp {
-  0% { opacity: 0; transform: rotateZ(-45deg) rotateX(-60deg) translate(-50%, -85%) translateZ(20px); }
+  0% { opacity: 0; transform: rotateZ(calc(-1 * var(--yaw-total))) rotateX(calc(-1 * var(--tilt))) translate(-50%, -85%) translateZ(20px); }
   15% { opacity: 1; }
-  100% { opacity: 0; transform: rotateZ(-45deg) rotateX(-60deg) translate(-50%, -150%) translateZ(110px); }
+  100% { opacity: 0; transform: rotateZ(calc(-1 * var(--yaw-total))) rotateX(calc(-1 * var(--tilt))) translate(-50%, -150%) translateZ(110px); }
 }
 
 /* ==================== 弹窗 ==================== */

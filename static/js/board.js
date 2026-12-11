@@ -42,9 +42,19 @@ export function fmtMoney(v) {
   return "￥" + Number(v).toLocaleString("en-US")
 }
 
+const ZOOM_MIN = 0.55
+const ZOOM_MAX = 2.6
+// 默认朝向：--yaw 是等轴方向，--tilt 是俯仰角，越小越接近正对棋盘
+const BASE_YAW = 45
+const TILT_DEFAULT = 50
+const TILT_MIN = 22
+const TILT_MAX = 70
+const SPIN_MAX = 60
+
 export class Board {
   constructor(root) {
     this.root = root.querySelector("#board3d")
+    this.stage = root.querySelector("#stage")
     this.tilesEl = root.querySelector("#tiles")
     this.bldsEl = root.querySelector("#buildings")
     this.tokensEl = root.querySelector("#tokens")
@@ -61,6 +71,7 @@ export class Board {
     this.centerEl.style.top = CELL + "px"
     this.centerEl.style.width = (BOARD - CELL * 2) + "px"
     this.centerEl.style.height = (BOARD - CELL * 2) + "px"
+    this.setViewAngles(TILT_DEFAULT, 0)
   }
 
   buildBoard(defTiles, groupColors) {
@@ -258,8 +269,17 @@ export class Board {
   }
 
   camEnabled = true
+  camX = 0
+  camY = 0
+  camZoom = 1
+  viewTilt = TILT_DEFAULT   // 俯仰角：越小越接近正对棋盘
+  viewSpin = 0              // 玩家旋转角（叠加在等轴 45° 之上）
+  onCamDisabled = null      // 手动拖动视角时回调，用于同步顶部按钮状态
 
   setCam(x, y, zoom) {
+    this.camX = x
+    this.camY = y
+    this.camZoom = zoom
     this.root.style.setProperty("--cam-x", x.toFixed(1) + "px")
     this.root.style.setProperty("--cam-y", y.toFixed(1) + "px")
     this.root.style.setProperty("--cam-zoom", zoom.toFixed(3))
@@ -267,12 +287,18 @@ export class Board {
 
   // 跟随棋盘平面上某点（部分偏移，保留环境感）
   camTo(planeX, planeY, zoom = 1.5) {
-    if (!this.camEnabled) { this.camReset(); return }
+    // 手动视角下不抢镜头，让玩家自己拖动出来的画面保持住
+    if (!this.camEnabled) return
     // zoomBoost: 小屏时提升跟随倍率，保证行动区域的可读性（fitBoard 里按视口设定）
     const f = (this.fitBase || 0.5) * zoom * (this.zoomBoost || 1)
     const dx = planeX - 484, dy = planeY - 484
-    const sx = (dx - dy) * 0.70711 * f
-    const sy = (dx + dy) * 0.35355 * f
+    const yaw = (BASE_YAW + this.viewSpin) * Math.PI / 180
+    const tilt = this.viewTilt * Math.PI / 180
+    // 先按当前旋转角把平面位移转到屏幕轴，再按俯仰角压缩纵向
+    const x1 = dx * Math.cos(yaw) - dy * Math.sin(yaw)
+    const y1 = dx * Math.sin(yaw) + dy * Math.cos(yaw)
+    const sx = x1 * f
+    const sy = y1 * Math.cos(tilt) * f
     this.setCam(-sx * 0.9, -sy * 0.9, zoom)
   }
 
@@ -286,8 +312,201 @@ export class Board {
     this.camTo(x, y, zoom)
   }
 
+  // 自动镜头需要回到全景时用；手动视角下不打扰玩家
+  camHome() {
+    if (this.camEnabled) this.camReset()
+  }
+
   camReset() {
     this.setCam(0, 0, 1)
+  }
+
+  // 恢复默认角度 + 全景镜头
+  resetView() {
+    this.setCam(0, 0, 1)
+    this.setViewAngles(TILT_DEFAULT, 0)
+  }
+
+  setCamEnabled(on) {
+    clearTimeout(this._instantTimer)
+    this.root.classList.remove("no-anim")
+    this.camEnabled = !!on
+    if (this.camEnabled) this.resetView()
+  }
+
+  // 玩家旋转/俯仰：tilt 越小越“正对”棋盘，spin 为绕棋盘中心的旋转增量
+  setViewAngles(tilt, spin) {
+    const t = Math.min(TILT_MAX, Math.max(TILT_MIN, tilt))
+    const s = Math.min(SPIN_MAX, Math.max(-SPIN_MAX, spin))
+    this.viewTilt = t
+    this.viewSpin = s
+    this.root.style.setProperty("--tilt", t.toFixed(2) + "deg")
+    this.root.style.setProperty("--spin", s.toFixed(2) + "deg")
+  }
+
+  // ---------- 手动视角：拖动平移 / 滚轮·双指缩放 ----------
+  _stagePoint(clientX, clientY) {
+    const r = this.stage.getBoundingClientRect()
+    return { x: clientX - (r.left + r.width / 2), y: clientY - (r.top + r.height / 2) }
+  }
+
+  _applyManualCam(x, y, zoom) {
+    const w = this.stage?.clientWidth || 1200
+    const h = this.stage?.clientHeight || 800
+    const z = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, zoom))
+    this.setCam(
+      Math.min(w * 0.6, Math.max(-w * 0.6, x)),
+      Math.min(h * 0.6, Math.max(-h * 0.6, y)),
+      z,
+    )
+  }
+
+  _enterManual() {
+    if (!this.camEnabled) return
+    this.camEnabled = false
+    try { this.onCamDisabled?.() } catch (err) { console.error(err) }
+  }
+
+  // 拖动时关掉 CSS 过渡，跟手；停手一小段时间后再恢复，交给自动镜头做平滑移动
+  _instantCam() {
+    this.root.classList.add("no-anim")
+    clearTimeout(this._instantTimer)
+    this._instantTimer = setTimeout(() => this.root.classList.remove("no-anim"), 160)
+  }
+
+  enableDrag() {
+    const stage = this.stage
+    if (!stage || this._dragBound) return
+    this._dragBound = true
+    const pointers = new Map()
+    let mode = null          // 单指平移 or 双指缩放
+    let moved = false
+
+    const onMove = (e) => {
+      if (!pointers.has(e.pointerId)) return
+      pointers.set(e.pointerId, { x: e.clientX, y: e.clientY })
+
+      // 右键 / Shift + 拖动：旋转视角（横向转棋盘，纵向调俯仰）
+      if (mode?.kind === "orbit") {
+        const dx = e.clientX - mode.px, dy = e.clientY - mode.py
+        if (!moved && Math.hypot(dx, dy) < 4) return
+        if (!moved) {
+          moved = true
+          this._enterManual()
+        }
+        this.setViewAngles(mode.tilt + dy * 0.35, mode.spin + dx * 0.4)
+        this._instantCam()
+        return
+      }
+
+      if (pointers.size >= 2) {
+        const pts = [...pointers.values()]
+        const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y) || 1
+        const mid = { x: (pts[0].x + pts[1].x) / 2, y: (pts[0].y + pts[1].y) / 2 }
+        const ang = Math.atan2(pts[1].y - pts[0].y, pts[1].x - pts[0].x) * 180 / Math.PI
+        if (mode?.kind !== "pinch") {
+          mode = { kind: "pinch", dist, mid, ang }
+          moved = true
+          this._enterManual()
+          this._instantCam()
+          return
+        }
+        // 横向按双指中点平移，缩放按两指距离变化；纵向留给俯仰，避免和倾斜冲突
+        const dx = mid.x - mode.mid.x, dy = mid.y - mode.mid.y
+        const ratio = dist / mode.dist
+        const p = this._stagePoint(mid.x, mid.y)
+        const nx = p.x - ratio * (p.x - (this.camX + dx))
+        const ny = p.y - ratio * (p.y - this.camY)
+        this._applyManualCam(nx, ny, this.camZoom * ratio)
+        // 双指扭转旋转棋盘，双指上下拖动调整俯仰
+        let dAng = ang - mode.ang
+        if (dAng > 180) dAng -= 360
+        else if (dAng < -180) dAng += 360
+        if (Math.abs(dy) > 0.5 || Math.abs(dAng) > 0.05)
+          this.setViewAngles(this.viewTilt - dy * 0.25, this.viewSpin + dAng)
+        this._instantCam()
+        mode = { kind: "pinch", dist, mid, ang }
+        return
+      }
+
+      if (mode?.kind !== "pan") return
+      const dx = e.clientX - mode.px, dy = e.clientY - mode.py
+      if (!moved && Math.hypot(dx, dy) < 6) return
+      if (!moved) {
+        moved = true
+        this._enterManual()
+      }
+      this._applyManualCam(mode.x + dx, mode.y + dy, this.camZoom)
+      this._instantCam()
+    }
+
+    const onUp = (e) => {
+      if (!pointers.delete(e.pointerId)) return
+      if (pointers.size === 0) {
+        window.removeEventListener("pointermove", onMove)
+        window.removeEventListener("pointerup", onUp)
+        window.removeEventListener("pointercancel", onUp)
+        if (moved) this._suppressClickUntil = performance.now() + 300
+        mode = null
+        moved = false
+        return
+      }
+      // 双指松开一根：剩下那根继续平移
+      const p = [...pointers.values()][0]
+      mode = { kind: "pan", px: p.x, py: p.y, x: this.camX, y: this.camY }
+    }
+
+    stage.addEventListener("pointerdown", (e) => {
+      if (e.pointerType === "mouse" && e.button !== 0 && e.button !== 2) return
+      if (e.target.closest(".modal, button, input, textarea, select, a")) return
+      pointers.set(e.pointerId, { x: e.clientX, y: e.clientY })
+      if (pointers.size === 1) {
+        const orbit = e.pointerType === "mouse" && (e.button === 2 || e.shiftKey)
+        mode = orbit
+          ? { kind: "orbit", px: e.clientX, py: e.clientY, tilt: this.viewTilt, spin: this.viewSpin }
+          : { kind: "pan", px: e.clientX, py: e.clientY, x: this.camX, y: this.camY }
+        moved = false
+      } else {
+        const pts = [...pointers.values()]
+        mode = {
+          kind: "pinch",
+          dist: Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y) || 1,
+          mid: { x: (pts[0].x + pts[1].x) / 2, y: (pts[0].y + pts[1].y) / 2 },
+          ang: Math.atan2(pts[1].y - pts[0].y, pts[1].x - pts[0].x) * 180 / Math.PI,
+        }
+        moved = true
+        this._enterManual()
+      }
+      window.addEventListener("pointermove", onMove)
+      window.addEventListener("pointerup", onUp)
+      window.addEventListener("pointercancel", onUp)
+    })
+
+    // 滚轮缩放：围绕鼠标所指位置缩放
+    stage.addEventListener("wheel", (e) => {
+      if (e.target.closest(".modal")) return
+      e.preventDefault()
+      const p = this._stagePoint(e.clientX, e.clientY)
+      const ratio = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, this.camZoom * Math.exp(-e.deltaY * 0.0018))) / this.camZoom
+      this._enterManual()
+      this._applyManualCam(p.x - ratio * (p.x - this.camX), p.y - ratio * (p.y - this.camY), this.camZoom * ratio)
+      this._instantCam()
+    }, { passive: false })
+
+    // 右键用于旋转视角，屏蔽舞台上的浏览器右键菜单
+    stage.addEventListener("contextmenu", (e) => {
+      if (e.target.closest("input, textarea")) return
+      e.preventDefault()
+    })
+  }
+
+  // 拖动结束后的 click 需要吞掉，避免拖棋盘时误开地块弹窗
+  justDragged() {
+    if (this._suppressClickUntil && performance.now() < this._suppressClickUntil) {
+      this._suppressClickUntil = 0
+      return true
+    }
+    return false
   }
 
   // ---------- 骰子 ----------

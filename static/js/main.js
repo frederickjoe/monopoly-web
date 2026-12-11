@@ -12,6 +12,7 @@ let roomCode = localStorage.getItem("mono_room") || null
 let S = null                 // 最新状态
 let deadlineLeft = 0
 let inRoom = false
+let leavingRoom = false      // 主动退出后忽略仍在途的房间消息
 let lastSeq = 0
 
 window.__TILES = {}
@@ -20,6 +21,7 @@ const HOUSE_COST = { brown: 500, lightblue: 500, pink: 1000, orange: 1000, red: 
 
 // ---------------- 消息处理 ----------------
 net.on("welcome", (msg) => {
+  if (leavingRoom) return
   myPid = msg.pid
   localStorage.setItem("mono_pid", myPid)
   if (msg.board) {
@@ -32,6 +34,7 @@ net.on("welcome", (msg) => {
 })
 
 net.on("state", (msg) => {
+  if (leavingRoom) return
   const st = msg.state
   if (msg.seq < lastSeq) return
   lastSeq = msg.seq
@@ -191,6 +194,7 @@ const handlers = {
 
 // ---------------- 棋盘交互 ----------------
 $("#board-surface").parentElement.addEventListener("click", async (e) => {
+  if (board.justDragged()) return   // 拖动视角后不要误触发地块弹窗
   const tileEl = e.target.closest(".tile")
   if (!tileEl || !S || S.phase === "lobby") return
   const tid = Number(tileEl.dataset.id)
@@ -230,7 +234,8 @@ function fitBoard() {
   const stage = $("#stage")
   if (!stage) return
   const w = stage.clientWidth, h = stage.clientHeight
-  const needW = 968 * 1.52, needH = 968 * 1.08
+  // 默认俯仰 50°（比旧版 60° 更接近正对棋盘），透视投影后纵向占用更高
+  const needW = 968 * 1.52, needH = 968 * 1.24
   const scale = Math.min(w / needW, h / needH, 1.15)
   board.setFit(scale)
   // 手机等小屏基础缩放很低，跟随行动时额外放大镜头，保证棋子/地块可读
@@ -244,15 +249,22 @@ $("#btn-sound").onclick = () => {
   sound.enabled = !sound.enabled
   $("#btn-sound").textContent = sound.enabled ? "🔊" : "🔇"
 }
-// 镜头跟随开关
+// 镜头跟随开关 + 拖动/缩放视角
+function syncCamBtn() { $("#btn-cam").textContent = board.camEnabled ? "🎥" : "📷" }
 board.camEnabled = localStorage.getItem("mono_cam") !== "0"
-$("#btn-cam").textContent = board.camEnabled ? "🎥" : "📷"
+syncCamBtn()
+// 玩家一旦拖动/缩放，就切到手动视角，直到再次点 🎥 恢复跟随
+board.onCamDisabled = () => {
+  syncCamBtn()
+  localStorage.setItem("mono_cam", "0")
+  ui.toast("手动视角：拖动平移 · 缩放用滚轮/双指 · 旋转俯仰用右键/Shift 拖动或双指扭转/上下拖 · 点 🎥 恢复", "info", 3600)
+}
+board.enableDrag()
 $("#btn-cam").onclick = () => {
-  board.camEnabled = !board.camEnabled
+  board.setCamEnabled(!board.camEnabled)
   localStorage.setItem("mono_cam", board.camEnabled ? "1" : "0")
-  $("#btn-cam").textContent = board.camEnabled ? "🎥" : "📷"
-  if (!board.camEnabled) board.camReset()
-  ui.toast(board.camEnabled ? "镜头跟随：开" : "镜头跟随：关", "info", 1500)
+  syncCamBtn()
+  ui.toast(board.camEnabled ? "镜头跟随：开（视角已复位）" : "镜头跟随：关，可自由拖动/缩放/旋转视角", "info", 1800)
 }
 $("#btn-log").onclick = () => ui.toggleLog()
 $("#log-close").onclick = () => ui.toggleLog(false)
@@ -290,12 +302,14 @@ ui.initLobby({
   myPid,
   onCreate: (name) => {
     if (!name) { ui.toast("先给自己起个响亮的名字吧", "warn"); return }
+    leavingRoom = false
     roomCode = null
     net.connect({ type: "hello", room: null, name, pid: null })
     waitWelcome()
   },
   onJoin: (name, code) => {
     if (!name) { ui.toast("先给自己起个响亮的名字吧", "warn"); return }
+    leavingRoom = false
     roomCode = code
     net.connect({ type: "hello", room: code, name, pid: null })
     waitWelcome()
@@ -310,6 +324,23 @@ ui.initLobby({
   },
   onStart: () => net.send({ type: "start" }),
   onSetting: (k, v) => net.send({ type: "settings", settings: { [k]: v } }),
+  onLeaveRoom: () => {
+    if (!confirm("确定退出房间吗？")) return
+    leavingRoom = true
+    net.send({ type: "quit" })   // 主动退出，服务端立即释放座位
+    net.close()
+    localStorage.removeItem("mono_pid")
+    localStorage.removeItem("mono_room")
+    myPid = null
+    roomCode = null
+    inRoom = false
+    S = null
+    lastSeq = 0
+    deadlineLeft = 0
+    ui.showLobbyEntry()
+    showLobby()
+    ui.toast("已退出房间", "info")
+  },
 })
 ui.setRemoveBotHandler((pid) => net.send({ type: "remove_bot", bot: pid }))
 
