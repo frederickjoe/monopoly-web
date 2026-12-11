@@ -217,9 +217,12 @@ button { font-family: inherit; cursor: pointer; }
   width: var(--board); height: var(--board);
   margin: calc(var(--board) / -2) 0 0 calc(var(--board) / -2);
   transform-style: preserve-3d;
+  /* 必须用 scale3d 三轴等比缩放：2D scale() 不缩放 Z 轴，会导致
+     骰子/建筑等 translateZ 高度不随镜头远近变化（拉远时立方体被拉成长方体） */
+  --k: calc(var(--fit, 1) * var(--cam-zoom, 1));
   transform: translate3d(var(--cam-x, 0px), var(--cam-y, 0px), 0)
              rotateX(60deg) rotateZ(45deg)
-             scale(calc(var(--fit, 1) * var(--cam-zoom, 1)));
+             scale3d(var(--k), var(--k), var(--k));
   transition: transform .85s cubic-bezier(.25, .7, .3, 1);
   will-change: transform;
 }
