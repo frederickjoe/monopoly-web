@@ -1023,7 +1023,9 @@ class Room:
             return True
         if "move_back" in card:
             steps = card["move_back"]
-            path = [(p.pos - i) % 40 for i in range(steps, 0, -1)]
+            # 后退路径须从最近一格开始（pos-1, pos-2, ..., pos-steps），
+            # 前端按 path 顺序逐格播放；终点 path[-1] 即 pos-steps
+            path = [(p.pos - i) % 40 for i in range(1, steps + 1)]
             p.pos = path[-1]
             await self.fx("move", 150 * steps + 250, pid=p.pid, path=path, pass_go=False)
             await self.snap()
