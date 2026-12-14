@@ -65,6 +65,7 @@ export class Board {
     this.tiles = new Map()      // id -> element
     this.tokens = new Map()     // pid -> element
     this.bldMap = new Map()     // tid -> [elements]
+    this.bldHouses = new Map()  // tid -> houses 数量（diff 用：避免快照重复触发重建/弹跳）
     this.tokenPos = new Map()   // pid -> tile id
     this.groupColors = {}
     this.centerEl.style.left = CELL + "px"
@@ -222,9 +223,13 @@ export class Board {
 
   renderBld(tid, houses) {
     const key = tid
+    const prev = this.bldHouses.get(key) ?? 0
     const old = this.bldMap.get(key)
+    // 房屋数量未变化：跳过重建。否则每个 state 快照都会销毁重建元素并
+    // 重新触发 pop 弹跳动画，表现为房屋"一直在跳"
+    if (old && prev === houses) return
     if (old) { old.forEach(e => e.remove()); this.bldMap.delete(key) }
-    if (!houses) return
+    if (!houses) { this.bldHouses.delete(key); return }
     const side = sideOf(tid)
     const base = tileXY(tid)
     const els = []
@@ -243,8 +248,10 @@ export class Board {
       }
     }
     els.forEach(e => { this.bldsEl.appendChild(e) })
+    this.bldHouses.set(key, houses)
     const last = els[els.length - 1]
-    if (last) last.classList.add("pop")
+    // 仅新增建筑时弹跳（盖房/升级酒店）；拆房减量重建不弹
+    if (last && houses > prev) last.classList.add("pop")
     this.bldMap.set(key, els)
   }
 
@@ -560,6 +567,7 @@ export class Board {
     this.bldsEl.innerHTML = ""
     this.tokens.clear()
     this.bldMap.clear()
+    this.bldHouses.clear()
     this.tokenPos.clear()
     this.banner("")
   }
