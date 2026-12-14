@@ -113,7 +113,7 @@ class Room:
         self.turn_pid = None
         self.round = 1
         self.dice = (0, 0)
-        self.pot = 0                      # 免费停车奖池
+        self.pot = 0                      # 奖池（踩中奖池格一次性领取）
         self.seq = 0
         self.created_at = time.time()
         self.last_active = time.time()
@@ -611,10 +611,10 @@ class Room:
             return
         elif t["type"] == "parking":
             if self.pot > 0:
-                await self._earn(p, self.pot, "喜提免费停车奖池")
+                await self._earn(p, self.pot, "领取奖池")
                 self.pot = 0
             else:
-                await self.log("🌳 免费停车，稍作休息", "info")
+                await self.log("🎁 奖池已空，稍作休息", "info")
         elif t["type"] == "jail":
             await self.log("🚔 探监中…静待时机", "info")
         elif t["type"] == "go":

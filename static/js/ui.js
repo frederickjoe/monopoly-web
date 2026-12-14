@@ -296,7 +296,7 @@ export function showTileModal(t, ts, opts) {
 }
 
 function typeName(ty) {
-  return { prop: "地产", rail: "交通枢纽", util: "公用事业", tax: "税收", chance: "机会", fate: "命运", go: "起点", jail: "监狱", parking: "免费停车", gotojail: "入狱" }[ty] || ""
+  return { prop: "地产", rail: "交通枢纽", util: "公用事业", tax: "税收", chance: "机会", fate: "命运", go: "起点", jail: "监狱", parking: "奖池", gotojail: "入狱" }[ty] || ""
 }
 
 function rentTable(t, ts, state) {

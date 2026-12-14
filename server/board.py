@@ -41,7 +41,7 @@ TILES = [
     {"id": 17, "type": "fate",     "name": "命运"},
     {"id": 18, "type": "prop",     "name": "青岛",  "group": "orange",    "price": 1800, "rent": [140, 700, 2000, 5500, 7500, 9500]},
     {"id": 19, "type": "prop",     "name": "西安",  "group": "orange",    "price": 2000, "rent": [160, 800, 2200, 6000, 8000, 10000]},
-    {"id": 20, "type": "parking",  "name": "免费停车"},
+    {"id": 20, "type": "parking",  "name": "奖池"},
     {"id": 21, "type": "prop",     "name": "重庆",  "group": "red",       "price": 2200, "rent": [180, 900, 2500, 7000, 8750, 10500]},
     {"id": 22, "type": "chance",   "name": "机会"},
     {"id": 23, "type": "prop",     "name": "成都",  "group": "red",       "price": 2200, "rent": [180, 900, 2500, 7000, 8750, 10500]},
@@ -73,7 +73,7 @@ TILES = [
 #  collect_each从其他每位存活玩家收取
 #  pay_each    付给其他每位玩家
 #  repair      维修费 {house, hotel}
-#  to_pot      金额进入奖池（免费停车）
+#  to_pot      金额进入奖池（由奖池格领取）
 TAX_BAIL = 500          # 保释金
 GO_SALARY = 2000        # 经过起点薪金
 

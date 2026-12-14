@@ -29,7 +29,7 @@ export function sideOf(i) {
 const TILE_META = {
   go:      { icon: "🏁", sub: "GO 领薪" },
   jail:    { icon: "🚔", sub: "监狱" },
-  parking: { icon: "🎁", sub: "免费停车" },
+  parking: { icon: "🎁", sub: "奖池" },
   gotojail:{ icon: "👮", sub: "即刻入狱" },
   chance:  { icon: "❓", sub: "机会" },
   fate:    { icon: "🎴", sub: "命运" },
